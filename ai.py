@@ -3,7 +3,6 @@ from math import sqrt, log
 from game import Game, WHITE, BLACK, EMPTY
 import copy
 import time
-import random
 
 class Node:
     """
@@ -43,28 +42,26 @@ class AI:
         #TODO: Implement the main MCTS loop
 
         iters = 0
-        action_win_rates = {} #store the table of actions and their ucb values
-
-        # TODO: Delete the following block ->
-        self.simulator.reset(*self.root.state)
-        for action in self.simulator.get_actions():
-            action_win_rates[action] = 0
-        return random.choice(self.simulator.get_actions()), action_win_rates
-        # <- Delete this block
+        action_win_rates = {}
 
         # TODO: Implement the MCTS Loop
         while(iters < BUDGET):
             if ((iters + 1) % 100 == 0):
-                # NOTE: if your terminal driver doesn't support carriage returns you can use: 
+                # NOTE: if your terminal driver doesn't support carriage returns you can use:
                 # print("{}/{}".format(iters + 1, BUDGET))
                 print("\riters/budget: {}/{}".format(iters + 1, BUDGET), end="")
 
             # TODO: select a node, rollout, and backpropagate
+            selected = self.select(self.root)
+            if not selected.is_terminal:
+                selected = self.expand(selected)
+            result = self.rollout(selected)
+            self.backpropagate(selected, result)
 
             iters += 1
         print()
 
-        # Note: Return the best action, and the table of actions and their win values 
+        # Note: Return the best action, and the table of actions and their win values
         #   For that we simply need to use best_child and set c=0 as return values
         _, action, action_win_rates = self.best_child(self.root, 0)
 
@@ -75,47 +72,57 @@ class AI:
         # TODO: select a child node
         # HINT: you can use 'is_terminal' field in the Node class to check if node is terminal node
         # NOTE: deterministic_test() requires using c=1 for best_child()
-
+        while not node.is_terminal:
+            if len(node.untried_actions) > 0:
+                return node
+            node, _, _ = self.best_child(node, 1)
         return node
 
     def expand(self, node):
 
         # TODO: add a new child node from an untried action and return this new node
 
-        child_node = None #choose a child node to grow the search tree
-
         # NOTE: passing the deterministic_test() requires popping an action like this
         action = node.untried_actions.pop(0)
 
-        # NOTE: Make sure to add the new node to node.children
-        # NOTE: You may find the following methods useful:
-        #   self.simulator.state()
-        #   self.simulator.get_actions()
+        self.simulator.reset(*node.state)
+        self.simulator.place(*action)
+        child_node = Node(self.simulator.state(), self.simulator.get_actions(), parent=node)
+        node.children.append((action, child_node))
 
         return child_node
 
-    def best_child(self, node, c=1): 
+    def best_child(self, node, c=1):
 
         # TODO: determine the best child and action by applying the UCB formula
 
         best_child_node = None # to store the child node with best UCB
         best_action = None # to store the action that leads to the best child
         action_ucb_table = {} # {action: UCB_value}. We will use this for grading to ensure you are computing UCB correctly.
+        best_ucb = float('-inf')
 
         # NOTE: deterministic_test() requires iterating in this order
-        for child in node.children:
-            # NOTE: deterministic_test() requires, in the case of a tie, choosing the FIRST action with 
-            # the maximum upper confidence bound 
-            pass
+        for action, child in node.children:
+            ucb = (child.num_wins / child.num_visits) + c * sqrt(2 * log(node.num_visits) / child.num_visits)
+            action_ucb_table[action] = ucb
+            # NOTE: deterministic_test() requires, in the case of a tie, choosing the FIRST action with
+            # the maximum upper confidence bound
+            if ucb > best_ucb:
+                best_ucb = ucb
+                best_child_node = child
+                best_action = action
 
         return best_child_node, best_action, action_ucb_table
 
     def backpropagate(self, node, result):
 
-        while (node is not None):
+        while node is not None:
             # TODO: backpropagate the information about winner
             # IMPORTANT: each node should store the number of wins for the player of its **parent** node
-            break
+            node.num_visits += 1
+            if node.parent is not None:
+                node.num_wins += result.get(node.parent.state[0], 0)
+            node = node.parent
 
     def rollout(self, node):
 
@@ -127,6 +134,9 @@ class AI:
         #   self.simulator.rand_move()
         #   self.simulator.place(r, c)
         # NOTE: deterministic_test() requires that you select a random move using self.simulator.rand_move()
+        self.simulator.reset(*node.state)
+        while not self.simulator.game_over:
+            self.simulator.place(*self.simulator.rand_move())
 
         # Determine reward indicator from result of rollout
         reward = {}
